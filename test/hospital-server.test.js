@@ -210,8 +210,10 @@ test('R2: 보관 기간이 지난 상담 신청과 오래된 결과 사본은 �
 test('챗GPT 실측: 결과·공유 링크·같은 지역 재사용, 상담 신청에 실측 결과가 붙는다', async () => {
   let openai = 0, places = 0;
   const ANS = '**새솔피부과의원** 그리고 **라온피부과의원**을 추천해요.';
-  H._state.env = { OPENAI_API_KEY: 'x', GOOGLE_PLACES_API_KEY: 'g' };
-  H._state.fetchApi = async (url) => {
+  H._state.env = { OPENAI_API_KEY: 'x', GOOGLE_PLACES_API_KEY: 'g', NTFY_TOPIC: 'tp' };
+  const pushes = [];
+  H._state.fetchApi = async (url, opt) => {
+    if (url.includes('ntfy.sh')) { pushes.push({ url, body: opt.body }); return { ok: true, status: 200 }; }
     if (url.includes('openai')) { openai++; return { ok: true, status: 200, json: async () => ({ usage: { input_tokens: 8000, output_tokens: 400 }, output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: ANS, annotations: [{ url: 'https://www.modoodoc.com/h/1', title: '모두닥' }] }] }] }) }; }
     places++; if (!url.includes('searchText')) return { ok: true, status: 200, json: async () => ({ displayName: { text: 'raon clinic' } }) };
     return { ok: true, status: 200, json: async () => ({ places: [{ id: 'r1', displayName: { text: '라온피부과의원' }, primaryType: 'doctor', primaryTypeDisplayName: { text: '의사' }, rating: 4.9, userRatingCount: 30 }] }) };
@@ -238,5 +240,13 @@ test('챗GPT 실측: 결과·공유 링크·같은 지역 재사용, 상담 신�
     const st = (await call('GET', '/api/hospital/stats?token=adm')).json;
     assert.deepEqual([st.recentLeads[0].mode, st.recentLeads[0].gpt, st.recentLeads[0].map], ['visit', '5/5', 'unverifiable']);
     assert.ok(st.spend.krw > 0);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0].url, 'https://ntfy.sh/tp');
+    assert.match(pushes[0].body, /라온피부과의원 · 방문 상담/);
+    assert.doesNotMatch(pushes[0].body, /01099998888/, '알림에 연락처를 싣지 않는다');
+    const page = await call('GET', '/api/hospital/leads?token=adm');
+    assert.match(page.body || page.text || JSON.stringify(page), /tel:01099998888/);
+    assert.equal((await call('GET', '/api/hospital/leads')).status, 404);
   } finally { H._state.env = null; H._state.fetchApi = null; }
 });
