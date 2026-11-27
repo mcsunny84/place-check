@@ -262,3 +262,12 @@ test('실측 11-20: 비교 상대는 진료과 이름 없는 큰 병원을 건�
   assert.strictEqual(P.compareTop([], { name: 'x' }, 0, [{ name: '상계중앙병원', n: 3 }], '치과').rival.name, '상계중앙병원');
   assert.strictEqual(P.compareTop([], { name: 'x' }, 0, [{ name: '마루피부과', n: 2 }], '피부과').clinicOnly, false);
 });
+
+test('keyOf: 한글 섞인 영문 약자는 한글 읽기로 같게 본다', () => {
+  assert.strictEqual(P.keyOf('JD리체스의원'), P.keyOf('제이디리체스의원'));
+  assert.strictEqual(P.coreOf('JD리체스의원 강남점'), P.coreOf('제이디리체스의원'));
+  assert.notStrictEqual(P.keyOf('sdbom clinic'), P.keyOf('소담봄의원')); // 영문만 있는 이름은 그대로
+  assert.strictEqual(P.keyOf('sdbom clinic'), 'sdbomclinic');
+  const j = P.judge({ text: '추천: **JD리체스의원**, 딜라이트피부과의원', sources: [] }, { name: '제이디리체스의원' });
+  assert.strictEqual(j.rank, 1);
+});
