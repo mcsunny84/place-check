@@ -212,6 +212,23 @@
     show('srcsec', g.sources.length > 0);
   }
   function check(cls, mark, title, why) { var li = el('li'); li.appendChild(el('strong', cls, mark)); li.appendChild(el('span', '', title)); if (why) li.appendChild(el('small', '', why)); return li; }
+  // 주소·전화가 홈페이지·네이버와 같은가(2026-11-28 보강: 이전한 병원은 옛 주소가 AI 오답의 출처가 됐다)
+  function tel(d) { d = String(d || ''); return d.length === 8 ? d.slice(0, 4) + '-' + d.slice(4) : d.replace(/^(02|0\d{2})(\d{3,4})(\d{4})$/, '$1-$2-$3'); }
+  function roadOf(s) { var x = String(s || '').match(/[가-힣0-9]{1,12}(로|길)\s?\d{1,4}(-\d{1,4})?/); return x ? x[0].replace(/\s+/g, '') : null; }
+  function napChecks(ul, m) {
+    if (!m.found || (m.phone === undefined && m.road === undefined)) return;
+    var h = home && home.nap, nav = picked && roadOf(picked.address);
+    if (h && h.phones.length) {
+      if (!m.phone) ul.appendChild(check('unk2', '확인 못 함', '구글 지도 전화번호를 이번에 받아 오지 못했어요'));
+      else if (h.phones.indexOf(m.phone) >= 0) ul.appendChild(check('ok', '맞아요', '홈페이지와 구글 지도의 전화번호가 같아요'));
+      else ul.appendChild(check('bad', '고칠 것', '홈페이지 전화(' + tel(h.phones[0]) + ')와 구글 지도 전화(' + tel(m.phone) + ')가 달라요', '둘 다 쓰는 번호라면 괜찮아요. 옛 번호라면 AI가 그 번호로 안내할 수 있어요.'));
+    }
+    if (m.road) {
+      if (h && h.roads.length) ul.appendChild(h.roads.indexOf(m.road) >= 0 ? check('ok', '맞아요', '홈페이지와 구글 지도의 주소가 같아요')
+        : check('bad', '고칠 것', '홈페이지 주소(' + h.roads[0] + ')와 구글 지도 주소(' + m.road + ')가 달라요', '이전한 병원은 옛 주소가 AI 답에 그대로 나오는 일이 있었어요(2026년 11월 실측). 한쪽이 옛 주소인지 확인해야 해요.'));
+      if (nav && nav !== m.road) ul.appendChild(check('bad', '고칠 것', '네이버 플레이스 주소(' + nav + ')와 구글 지도 주소(' + m.road + ')가 달라요', '어느 쪽이 지금 주소인지 맞춰 두어야 AI가 헷갈리지 않아요.'));
+    }
+  }
   function drawMap(m, dept) {
     var box = clear($('mapcard'));
     if (!m || !m.ok) {
@@ -236,6 +253,7 @@
     ul.appendChild(m.category === 'match' ? check('ok', '맞아요', '지도 분류가 ' + dept + '(으)로 올라 있어요')
       : m.category === 'other' ? check('bad', '고칠 것', '지도 분류에 ' + dept + '가 없어요', '진료과에 맞는 분류를 추가해야 해요.')
         : check('unk2', '상담에서', '세부 분류(' + dept + ' 등)는 자동으로 확인할 수 없어요', '구글이 공개 자료로는 "의사"까지만 알려 줘요. 상담에서 지도 화면을 직접 보고 확인해 드려요.'));
+    napChecks(ul, m);
     box.appendChild(ul);
     if (m.url) { var a = el('a', '', '구글 지도에서 열기'); a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; box.appendChild(a); }
   }
@@ -276,6 +294,7 @@
     h.items.forEach(function (x) {
       var info = x.id === 'text' || x.label === '읽을 글자';
       var row = el('div', 'row'); row.appendChild(el('b', '', x.label));
+      info = info || x.state === 'info';
       row.appendChild(el('span', info ? '' : x.state, info ? '참고' : (STATE[x.state] || ''))); row.appendChild(el('small', '', x.detail)); table.appendChild(row);
     });
   }
