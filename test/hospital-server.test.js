@@ -248,5 +248,9 @@ test('챗GPT 실측: 결과·공유 링크·같은 지역 재사용, 상담 신�
     const page = await call('GET', '/api/hospital/leads?token=adm');
     assert.match(page.body || page.text || JSON.stringify(page), /tel:01099998888/);
     assert.equal((await call('GET', '/api/hospital/leads')).status, 404);
+    await call('GET', '/?from=threads');
+    const f = Object.values((await call('GET', '/api/hospital/stats?token=adm')).json.funnel).reduce((a, r) => { for (const [k, v] of Object.entries(r)) a[k] = (a[k] || 0) + v; return a; }, {});
+    assert.ok(f.probe >= 3 && f.lead >= 1, '점검·상담 시도 수를 센다');
+    assert.ok(f.visit >= 1 && f['from:threads'] === 1, '방문과 경로를 센다');
   } finally { H._state.env = null; H._state.fetchApi = null; }
 });
