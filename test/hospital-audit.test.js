@@ -305,3 +305,36 @@ test('보강(11-28): 주소 덩어리는 시·도로 시작하는 주소에서�
   const a = await runAudit('gana.example', { fetcher: fake({ 'https://gana.example/': { body: home } }) });
   assert.deepEqual(a.nap.roads, ['공항대로247']);
 });
+
+test('코덱스 검토(11-28): 주소·지역·팩스·자리표시 링크·이미 받은 페이지·다른 사이트·약력 글자·hreflang', async () => {
+  const home = `<html><head><title>마곡치과</title><link rel="alternate" hreflang="en" href="/en/"></head><body>
+<p>서울특별시 강서구 공항대로 247-1 (마곡동)</p><p>TEL: 025551234 FAX: 02-555-5678</p>
+<a href="/treat">진료안내</a><a href="/treat">임플란트</a><a href="#" onclick="go()">교정</a><a href="/whiten">치아미백</a><a href="/doctor">의료진</a></body></html>`;
+  const log = [];
+  const a = await runAudit('magok.example', { fetcher: fake({
+    'https://magok.example/': { body: home },
+    'https://magok.example/treat': { body: '<html><head><title>마곡 임플란트 | 마곡치과</title></head><body><h1>임플란트</h1></body></html>' },
+    'https://magok.example/whiten': { body: '<html><head><title>남의 사이트 미백</title></head><body></body></html>', finalUrl: 'https://other.example/whiten' },
+    'https://magok.example/doctor': { body: '<html><body><img src="p.jpg"><ul><li>서울대학교 의과대학 졸업</li><li>서울대학교병원 수련</li></ul></body></html>' },
+  }, log) });
+  assert.deepEqual(a.treat.regions.sort(), ['강서', '마곡'].sort());
+  assert.deepEqual(a.nap.roads, ['공항대로247-1']);
+  assert.deepEqual(a.nap.phones, ['025551234'], '팩스는 빼고, 구분자 없는 번호도 잡는다');
+  assert.equal(a.treat.samePage, 0, "'#' 자리표시 링크는 한 화면 증거가 아님");
+  const treat = a.treat.pages.find((t) => t.url.endsWith('/treat'));
+  assert.ok(treat && treat.region && treat.treat, '이미 받은 /treat 페이지를 다시 쓴다');
+  assert.ok(!a.treat.pages.some((t) => t.url.endsWith('/whiten')), '다른 사이트로 넘어간 페이지는 버린다');
+  assert.equal(a.doctors.imageOnly, false, '약력 낱말이 글자로 있으면 이미지 속이 아님');
+  assert.deepEqual(a.extra.hreflangs, ['en']);
+  assert.equal(log.filter((u) => u.endsWith('/treat')).length, 1, '/treat는 한 번만 받는다');
+});
+
+test('코덱스 검토(11-28): 진료 페이지를 하나도 못 열면 「고칠 것」이 아니라 확인 못 함', () => {
+  const { scoreAudit } = require('../lib/hospital/score');
+  const base = { doors: Object.fromEntries(['chatgpt', 'claude', 'gemini', 'perplexity'].map((k) => [k, { state: 'open', label: k }])), engines: {}, noindex: {},
+    text: { chars: 500, prose: 500, images: { total: 0, withAlt: 0 } }, structured: { any: false, fields: {} }, faq: { questions: 0 },
+    pages: { sitemap: 'none', count: 0, internalLinks: 0 }, doctors: {}, basic: {}, speed: { ms: 500 }, hygiene: {},
+    treat: { found: 1, read: 0, samePage: 0, regions: ['강서'], pages: [] } };
+  const it = scoreAudit(base).items.find((x) => x.id === 'pages');
+  assert.equal(it.state, 'unknown');
+});
