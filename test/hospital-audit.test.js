@@ -258,6 +258,16 @@ test('R2: 구조화 정보 — 빈 값은 점수가 없고, 앞에 다른 조직
   assert.equal(full.pts, 18);
 });
 
+test('11-29: 의사를 Person으로만 넣은 곳은 참고 줄이 「의료진 없음」으로 어긋나지 않는다', async () => {
+  const page = (ld) => '<html><head><title>가나의원 홈페이지</title><script type="application/ld+json">' + JSON.stringify(ld) + '</script></head><body><p>가나의원</p></body></html>';
+  const row = async (ld) => { const a = await runAudit('p.example', { fetcher: fake({ 'https://p.example/': { body: page(ld) } }) }); return scoreAudit(a).items.find((x) => x.id === 'sdkind').detail; };
+  const person = await row({ '@type': 'Dentist', name: '가나치과', employee: { '@type': 'Person', name: '김가나' } });
+  assert.ok(person.includes('일반 인물(Person)'), person);
+  assert.ok(!person.includes('의료진(Physician) 없음'), person);
+  assert.ok((await row({ '@type': 'Dentist', name: '가나치과' })).includes('의료진(Physician) 없음'));
+  assert.ok((await row({ '@graph': [{ '@type': 'Dentist', name: '가나치과' }, { '@type': 'Physician', name: '김가나' }] })).includes('의료진(Physician) 있음'));
+});
+
 test('R2: Microdata로 적은 병원 정보도 같은 점수를 받는다', async () => {
   const html = '<html><head><title>가나치과의원 홈페이지</title></head><body><div itemscope itemtype="https://schema.org/Dentist"><span itemprop="name">가나치과</span><div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">서울 강남구 강남대로 1</span></div><span itemprop="telephone">02-555-0100</span><meta itemprop="openingHours" content="Mo-Fr 10:00-19:00"><a itemprop="sameAs" href="https://naver.me/x">네이버</a><div itemprop="employee" itemscope itemtype="https://schema.org/Person"><span itemprop="name">김가나</span></div></div></body></html>';
   const a = await runAudit('m.example', { fetcher: fake({ 'https://m.example/': { body: html } }) });
