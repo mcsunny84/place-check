@@ -24,7 +24,7 @@ const GOOD_HOME = `<html lang="ko"><head><title>라온피부과의원 | 강남�
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[]}</script></head>
 <body><h1>라온피부과의원</h1><p>${'여드름 흉터와 기미를 피부과 전문의가 직접 진료합니다 '.repeat(70)}</p>
 <p>서울 강남구 강남대로 396 3층</p><p>전화 02-555-0100</p><p>진료시간 평일 10:00 ~ 19:00, 토요일 10:00 ~ 14:00</p>
-<a href="/doctor">의료진 소개</a><a href="/faq">자주 묻는 질문</a>
+<a href="/doctor">의료진 소개</a><a href="/faq">자주 묻는 질문</a><a href="/acne">여드름</a><a href="/lifting">리프팅</a>
 <img src="a.jpg" alt="진료실 사진"><img src="b.jpg" alt="대기실 사진"></body></html>`;
 const GOOD_DOCTOR = `<html><body><h1>의료진</h1><p>김라온 대표원장 피부과 전문의</p><p>${'서울대학교 의과대학 졸업, 대학병원 피부과 전임의, 대한피부과학회 정회원. '.repeat(6)}</p></body></html>`;
 const GOOD_FAQ = '<html><body><h1>자주 묻는 질문</h1><ul><li>시술 뒤 세안은 언제부터 되나요?</li><li>주차가 가능한가요?</li><li>예약 없이 방문해도 되나요?</li><li>토요일도 진료하나요?</li><li>시술 시간은 얼마나 걸리나요?</li></ul></body></html>';
@@ -64,6 +64,8 @@ test('잘 만든 홈페이지 → 높은 점수, 문 4개 열림', async () => {
     'https://raon.example/sitemap.xml': { type: 'application/xml', body: sitemap(90) },
     'https://raon.example/doctor': { body: GOOD_DOCTOR },
     'https://raon.example/faq': { body: GOOD_FAQ },
+    'https://raon.example/acne': { body: '<html><head><title>강남 여드름 치료 | 라온피부과</title></head><body><h1>강남역 여드름 치료</h1></body></html>' },
+    'https://raon.example/lifting': { body: '<html><head><title>강남 리프팅 | 라온피부과</title></head><body><h1>리프팅</h1></body></html>' },
   }, log) });
   assert.deepEqual(['chatgpt', 'claude', 'gemini', 'perplexity'].map((k) => a.doors[k].state), ['open', 'open', 'open', 'open']);
   assert.equal(a.structured.medical, true); assert.equal(a.doctors.verified, true);
@@ -73,7 +75,33 @@ test('잘 만든 홈페이지 → 높은 점수, 문 4개 열림', async () => {
   const s = scoreAudit(a);
   assert.ok(s.score >= 90, `점수 ${s.score}`);
   assert.equal(s.grade, 'A');
-  assert.ok(log.length <= 10, `요청 ${log.length}번`);
+  assert.ok(log.length <= 13, `요청 ${log.length}번`);
+  assert.equal(a.treat.read, 2); assert.ok(a.treat.regions.includes('강남'));
+  assert.ok(a.extra.definition && a.extra.definition.includes('강남'), '정의 한 줄');
+  assert.equal(s.items.find((x) => x.id === 'pages').got, 10);
+  assert.ok(s.items.filter((x) => x.state === 'info').every((x) => x.max === 0), '참고 줄은 점수 없음');
+});
+
+test('보강(11-28): 진료 페이지 제목에 지역이 없으면 제목 고치기를 사다리에 올린다', async () => {
+  const home = '<html><head><title>바른치과</title></head><body><p>서울 강서구 공항대로 247 3층</p><p>대표전화 02-2600-1234</p><a href="/implant">임플란트</a><a href="/ortho">치아교정</a><a href="/doctor">의료진</a><a href="/en/">English</a><h2>임플란트 수술은 아픈가요?</h2></body></html>';
+  const a = await runAudit('baren.example', { fetcher: fake({
+    'https://baren.example/': { body: home },
+    'https://baren.example/implant': { body: '<html><head><title>임플란트 | 바른치과</title></head><body><h1>임플란트</h1></body></html>' },
+    'https://baren.example/ortho': { body: '<html><head><title>교정</title></head><body></body></html>' },
+    'https://baren.example/doctor': { body: '<html><body><h1>의료진</h1><img src="career.jpg"><img src="doc.jpg"></body></html>' },
+  }) });
+  assert.deepEqual(a.treat.regions, ['강서']);
+  assert.equal(a.treat.pages.filter((t) => t.region).length, 0);
+  assert.equal(a.doctors.imageOnly, true);
+  assert.deepEqual(a.nap, { phones: ['0226001234'], roads: ['공항대로247'] });
+  assert.ok(a.extra.langLinks.includes('English'));
+  assert.equal(a.extra.qHeadings, 1);
+  const s = scoreAudit(a);
+  const t = s.ladder.find((l) => l.id === 'pagetitle');
+  assert.ok(t && t.title.includes('강서'), '제목 고치기 단계');
+  assert.ok(s.items.find((x) => x.id === 'doctors').detail.includes('이미지 속'));
+  assert.equal(s.items.reduce((n, x) => n + x.max, 0), 100);
+  assert.equal(s.score + s.ladder.reduce((n, x) => n + x.gain, 0), 100, '사다리를 다 오르면 100점');
 });
 
 test('robots.txt를 확인 못 하면 문은 확인 못 함, 0점이지만 고칠 항목으로 부르지 않는다', async () => {
@@ -270,4 +298,43 @@ test('R2: 포트·계정이 붙은 주소는 받지 않는다', () => {
   assert.equal(normalizeInput('https://clinic.example:444/'), null);
   assert.equal(normalizeInput('https://user:pw@clinic.example/'), null);
   assert.equal(normalizeInput('clinic.example.').hostname, 'clinic.example');
+});
+
+test('보강(11-28): 주소 덩어리는 시·도로 시작하는 주소에서만 뽑는다', async () => {
+  const home = '<html><head><title>가나치과</title></head><body><a href="/map">오시는길 1</a><p>서울특별시 강서구 공항대로 247, 3층</p></body></html>';
+  const a = await runAudit('gana.example', { fetcher: fake({ 'https://gana.example/': { body: home } }) });
+  assert.deepEqual(a.nap.roads, ['공항대로247']);
+});
+
+test('코덱스 검토(11-28): 주소·지역·팩스·자리표시 링크·이미 받은 페이지·다른 사이트·약력 글자·hreflang', async () => {
+  const home = `<html><head><title>마곡치과</title><link rel="alternate" hreflang="en" href="/en/"></head><body>
+<p>서울특별시 강서구 공항대로 247-1 (마곡동)</p><p>TEL: 025551234 FAX: 02-555-5678</p>
+<a href="/treat">진료안내</a><a href="/treat">임플란트</a><a href="#" onclick="go()">교정</a><a href="/whiten">치아미백</a><a href="/doctor">의료진</a></body></html>`;
+  const log = [];
+  const a = await runAudit('magok.example', { fetcher: fake({
+    'https://magok.example/': { body: home },
+    'https://magok.example/treat': { body: '<html><head><title>마곡 임플란트 | 마곡치과</title></head><body><h1>임플란트</h1></body></html>' },
+    'https://magok.example/whiten': { body: '<html><head><title>남의 사이트 미백</title></head><body></body></html>', finalUrl: 'https://other.example/whiten' },
+    'https://magok.example/doctor': { body: '<html><body><img src="p.jpg"><ul><li>서울대학교 의과대학 졸업</li><li>서울대학교병원 수련</li></ul></body></html>' },
+  }, log) });
+  assert.deepEqual(a.treat.regions.sort(), ['강서', '마곡'].sort());
+  assert.deepEqual(a.nap.roads, ['공항대로247-1']);
+  assert.deepEqual(a.nap.phones, ['025551234'], '팩스는 빼고, 구분자 없는 번호도 잡는다');
+  assert.equal(a.treat.samePage, 0, "'#' 자리표시 링크는 한 화면 증거가 아님");
+  const treat = a.treat.pages.find((t) => t.url.endsWith('/treat'));
+  assert.ok(treat && treat.region && treat.treat, '이미 받은 /treat 페이지를 다시 쓴다');
+  assert.ok(!a.treat.pages.some((t) => t.url.endsWith('/whiten')), '다른 사이트로 넘어간 페이지는 버린다');
+  assert.equal(a.doctors.imageOnly, false, '약력 낱말이 글자로 있으면 이미지 속이 아님');
+  assert.deepEqual(a.extra.hreflangs, ['en']);
+  assert.equal(log.filter((u) => u.endsWith('/treat')).length, 1, '/treat는 한 번만 받는다');
+});
+
+test('코덱스 검토(11-28): 진료 페이지를 하나도 못 열면 「고칠 것」이 아니라 확인 못 함', () => {
+  const { scoreAudit } = require('../lib/hospital/score');
+  const base = { doors: Object.fromEntries(['chatgpt', 'claude', 'gemini', 'perplexity'].map((k) => [k, { state: 'open', label: k }])), engines: {}, noindex: {},
+    text: { chars: 500, prose: 500, images: { total: 0, withAlt: 0 } }, structured: { any: false, fields: {} }, faq: { questions: 0 },
+    pages: { sitemap: 'none', count: 0, internalLinks: 0 }, doctors: {}, basic: {}, speed: { ms: 500 }, hygiene: {},
+    treat: { found: 1, read: 0, samePage: 0, regions: ['강서'], pages: [] } };
+  const it = scoreAudit(base).items.find((x) => x.id === 'pages');
+  assert.equal(it.state, 'unknown');
 });
